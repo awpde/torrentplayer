@@ -13,11 +13,12 @@
 | 工作流 | 触发 | 作用 |
 | --- | --- | --- |
 | [`zh-sync.yml`](../.github/workflows/zh-sync.yml) | 每天 03:23（定时）+ 手动 | 把上游 `main` 合并进本仓库 `main`（只新增 `zh/` 与 `zh-*.yml`，不会冲突） |
-| [`zh-release.yml`](../.github/workflows/zh-release.yml) | 每 6 小时（定时）+ 手动 | 发现上游新正式版 → 用上游 tag 源码 + 本仓库 `zh/` 构建 Windows / macOS / Linux 安装包 → 发布到本仓库 release（tag 形如 `zh-v0.3.3`） |
+| [`zh-release.yml`](../.github/workflows/zh-release.yml) | 每 6 小时（定时）+ 手动 | 发现上游新正式版 → 用上游 tag 源码 + 本仓库 `zh/` 构建 **Windows / Linux** 安装包 → 发布到本仓库 release（tag 形如 `zh-v0.3.3`）；不构建 macOS（需要 macOS 版请用上游官方发布） |
 
 - 中文版 release 的 tag 以 `zh-` 开头，不会触发上游自带的 `v*.*.*` 发布工作流。
-- `zh-release.yml` 在「已发布且关键安装包齐全」时会跳过，避免重复构建；需要重打时：
+- `zh-release.yml` 只补建缺失的平台：某个平台已有安装包就不重打；Windows 与 Linux 都齐全后自动跳过，直到上游再发新版。需要全量重打时：
   **Actions → 中文版发布 (zh-release) → Run workflow**，勾选 `force`，或填 `tag` 指定上游版本。
+- 只构建 **Windows (x64)** 与 **Linux (x64)** 两个平台，**不构建 macOS**（macOS 用户请用上游官方发布）。
 - 构建脚本、字体、词典都来自本仓库 `main` 的 `zh/`，所以**改词典不需要重新同步上游**；上游更新后新出现的英文词条会回退为英文显示，不会导致构建失败。
 
 ## 目录结构
@@ -96,7 +97,7 @@ npm --prefix ui run tauri -- build \
 
 ## 已知说明
 
-- 安装包**未做代码签名**（上游亦未公开签名证书）：Windows 会弹 SmartScreen，macOS 需右键 →「打开」。
+- 安装包**未做代码签名**（上游亦未公开签名证书）：Windows 会弹 SmartScreen，选择「更多信息 → 仍要运行」即可。
 - 少数由 Rust 后端动态拼接的错误/事件文案、以及搜索结果里的分类细分（如 `Movies/HD`）可能仍显示英文，
   欢迎在 `locale.zh.js` 补充规则。
 - 上游界面更新后如个别词条失效，页面只会显示英文原文；在 `rules`/`exact` 补一条即可。
