@@ -7,6 +7,7 @@
 - 上游仓库：<https://github.com/torrentplayer/torrentplayer>（Apache-2.0 / MIT）
 - 本仓库：<https://github.com/awpde/torrentplayer>（fork，自动同步上游 `main`）
 - 中文版发布页：<https://github.com/awpde/torrentplayer/releases>
+- 不内置字体、使用电脑系统默认字体的版本：<https://github.com/awpde/torrentplayer-zh>
 
 ## 自动更新机制
 
