@@ -617,7 +617,15 @@
     'Search stopped': '搜索已停止',
     'No one is sharing this file right now. Try another result, or keep waiting.': '目前没有人在分享此文件。请换一个结果，或继续等待。',
     'This video\'s audio is': '此视频的音频为',
-    'Nothing was sent.': '没有发送任何数据。'
+    'Nothing was sent.': '没有发送任何数据。',
+    '· Best pick hidden by the filters': '· 最佳推荐被筛选条件隐藏',
+    'Best pick hidden by the filters': '最佳推荐被筛选条件隐藏',
+    '· details ready': '· 详情已就绪',
+    '(seeders ↑, others ↓, as the indexers reported them when searched)': '（↑ 为做种者，↓ 为其他节点，数据为搜索时索引站所报）',
+    '••••••• set': '••••••• 已设置',
+    'Search stopped ·': '搜索已停止 ·',
+    'Existing downloads stay in the old folder.': '已有下载仍留在旧文件夹中。',
+    'Click the location to select it.': '点击路径可选中它。'
   };
 
   var rules = [
@@ -843,6 +851,15 @@
     ['^Direct connection\\.$', '直接连接。'],
     ['^Connected to (.+)\\.$', '已连接到 $1。'],
     ['^Traffic blocked: running in Direct mode after an update\\.$', '流量已阻止：更新后处于直连模式。'],
+
+    // ==== 补充规则 ====
+    ['^(.+) \\(camera copy\\)$', '$1（枪版）'],
+    ['^(\\d+) of (\\d+) shown$', '显示 $1 / $2'],
+    ['^(\\d+) hidden: nothing to play$', '已隐藏 $1 条：没有可播放内容'],
+    ['^(.+) in use$', '已用 $1'],
+    ['^(.+) — free and open source$', '$1 — 免费开源'],
+    ['^Checked videos are in the queue, in this order\\. (\\d+) of (\\d+) queued\\.$', '勾选的视频会按此顺序加入队列。已加入 $1 / $2。'],
+    ['^No sound is being decoded\\. This video may have no audio, or its audio format isn\'t supported by the built-in player yet\\.$', '没有解码出声音。该视频可能没有音轨，或其音频格式尚未被内置播放器支持。'],
 
     // ==== 播放器/其他 ====
     ['^Play (.+)$', '播放 $1'],
