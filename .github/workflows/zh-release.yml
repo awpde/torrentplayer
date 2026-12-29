@@ -1,0 +1,275 @@
+name: 中文版发布 (zh-release)
+
+# 自动跟踪上游 torrentplayer/torrentplayer 的正式版 release：
+#  1. 每 6 小时（以及手动触发时）检查上游是否发布了新版本
+#  2. 取上游该 tag 的源码 + 本仓库 main 里的 zh/ 中文覆盖层（语言包、鸿蒙字体、构建脚本），
+#     不修改、不合并上游文件，上游改了什么文案都只影响对应词条（未收录的回退为英文）
+#  3. 为 Windows / macOS(arm64, x64) / Linux 构建安装包，发布到本仓库的 release（tag: zh-<上游tag>）
+# 中文版 release 的 tag 以 zh- 开头，不会触发上游仓库自带的 release 工作流。
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '指定上游 tag（例如 v0.3.3）；留空则取上游最新正式版'
+        required: false
+        default: ''
+      force:
+        description: '已发布过也强制重新构建'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zh-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: torrentplayer/torrentplayer
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: 检查上游版本
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # 需要创建中文版 release
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      zh_tag: ${{ steps.meta.outputs.zh_tag }}
+      build: ${{ steps.meta.outputs.build }}
+    steps:
+      - name: 解析目标版本并创建中文版 release
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_TAG: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          upstream="$UPSTREAM"
+          if [ -n "${INPUT_TAG:-}" ]; then
+            tag="$INPUT_TAG"
+          else
+            # 只取上游已发布的正式版（跳过草稿与预发布）
+            tag=$(gh api "repos/$upstream/releases?per_page=30" \
+              --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name')
+          fi
+          if [ -z "$tag" ] || [ "$tag" = "null" ]; then
+            echo "::error::找不到上游的正式版 release"
+            exit 1
+          fi
+          version="${tag#v}"
+          zh_tag="zh-${tag}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "zh_tag=$zh_tag" >> "$GITHUB_OUTPUT"
+
+          # 中文版是否已发布且关键安装包齐全
+          complete=false
+          assets=$(gh api "repos/$GH_REPO/releases/tags/$zh_tag" --jq '.assets[].name' 2>/dev/null || true)
+          if [ -n "$assets" ]; then
+            complete=true
+            for pattern in '_x64-setup.exe' '_amd64.AppImage' '_x64.dmg' '_aarch64.dmg'; do
+              if ! grep -q -- "$pattern" <<<"$assets"; then
+                complete=false
+              fi
+            done
+          fi
+          echo "中文版 $zh_tag 已存在且资产齐全: $complete"
+
+          if [ "$complete" = true ] && [ "${FORCE:-false}" != "true" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "已有完整的中文版 $zh_tag，跳过构建（需要重建请手动触发并勾选 force）。"
+            exit 0
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
+          if ! gh api "repos/$GH_REPO/releases/tags/$zh_tag" >/dev/null 2>&1; then
+            notes="$RUNNER_TEMP/zh-notes.md"
+            cat > "$notes" <<EOF
+          TorrentPlayer **$version 中文版**（自动构建）
+
+          对应上游版本：[$tag](https://github.com/$upstream/releases/tag/$tag)
+
+          本版本由本仓库工作流自动构建：以上游 \`$tag\` 的源码为基础，叠加 [\`zh/\`](https://github.com/$GH_REPO/tree/main/zh) 中文覆盖层
+          （简体中文界面词条 + 鸿蒙字体 HarmonyOS Sans SC + 构建注入脚本），未改动上游源码逻辑。
+
+          ## 安装包
+          - Windows：\`TorrentPlayer_${version}_x64-setup.exe\`（安装版）、\`TorrentPlayer_${version}_x64_en-US.msi\`
+          - macOS：\`TorrentPlayer_${version}_x64.dmg\`（Intel）、\`TorrentPlayer_${version}_aarch64.dmg\`（Apple 芯片）
+          - Linux：\`TorrentPlayer_${version}_amd64.AppImage\`、\`.deb\`、\`.rpm\`
+
+          ## 说明
+          - 安装包未做代码签名：Windows 可能提示 SmartScreen，macOS 需右键 →「打开」或在「系统设置 → 隐私与安全性」中放行。
+          - 界面字体使用 **HarmonyOS Sans SC**（© 2021 Huawei Device Co., Ltd.，依据 HarmonyOS Sans Fonts License Agreement 免费商用）；
+            许可全文见安装目录下的 \`HarmonyOS-Sans-LICENSE.txt\` 与仓库 \`zh/fonts/LICENSE.txt\`。
+          - 使用 \`SHA256SUMS.txt\` 校验下载文件。
+          EOF
+            gh release create "$zh_tag" --target main --latest \
+              --title "TorrentPlayer $version 中文版" --notes-file "$notes"
+          else
+            echo "复用已有的中文版 release $zh_tag"
+          fi
+
+  build:
+    name: 构建 ${{ matrix.name }}
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    permissions:
+      contents: write # 上传安装包到 release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+            arch: x64
+          - name: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            arch: aarch64
+          - name: macos-x64
+            os: macos-15
+            target: x86_64-apple-darwin
+            arch: x64
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            arch: x64
+    steps:
+      # 以上游 tag 的源码为构建基础（不包含本仓库的覆盖文件）
+      - name: 检出上游源码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: torrentplayer/torrentplayer
+          ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+
+      # 中文覆盖层：语言包、鸿蒙字体、构建脚本（来自本仓库 main 的 zh/）
+      - name: 检出中文覆盖层
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: overlay
+          sparse-checkout: zh
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+
+      - name: 放置中文覆盖层
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -R overlay/zh ./zh
+          ls -la zh zh/fonts | head -30
+
+      - name: 准备构建环境（Rust / Node / Linux 依赖）
+        uses: ./.github/actions/setup
+        with:
+          rust-cache: 'true'
+          build-frontend: 'false'
+
+      - name: 添加 Rust target
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup target add "$TARGET"
+
+      # 播放 Dolby / DTS 音频用的精简 FFmpeg（LGPL），经 tauri.sidecar.conf.json 打包
+      - name: 缓存 FFmpeg sidecar
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries
+          key: ffmpeg-9.0.2-${{ matrix.target }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+
+      - name: 构建 FFmpeg sidecar
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export PATH="/c/mingw64/bin:$PATH" MAKE=mingw32-make
+            TMPDIR=$(cygpath -u "$RUNNER_TEMP") TMP=$(cygpath -m "$RUNNER_TEMP") TEMP=$(cygpath -m "$RUNNER_TEMP")
+            export TMPDIR TMP TEMP
+          fi
+          bash scripts/build-ffmpeg.sh "$TARGET" src-tauri/binaries
+
+      - name: 生成中文版 Tauri 配置
+        shell: bash
+        run: node zh/scripts/make-tauri-config.mjs
+
+      - name: 构建安装包（前端注入中文语言包与鸿蒙字体后打包）
+        id: tauri
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        with:
+          tauriScript: npm --prefix ui run tauri
+          args: >-
+            --target ${{ matrix.target }}
+            --config src-tauri/tauri.sidecar.conf.json
+            --config src-tauri/tauri.zh.conf.json
+
+      - name: 收集安装包
+        shell: bash
+        env:
+          ARTIFACT_PATHS: ${{ steps.tauri.outputs.artifactPaths }}
+          ARCH: ${{ matrix.arch }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          node -e 'for (const p of JSON.parse(process.env.ARTIFACT_PATHS)) console.log(p)' |
+            while IFS= read -r path; do
+              if [ -f "$path" ]; then
+                cp "$path" release-assets/
+              elif [ -d "$path" ] && [ "${path%.app}" != "$path" ]; then
+                app=$(basename "$path" .app)
+                tar -czf "release-assets/${app}_${TAG#v}_${ARCH}.app.tar.gz" -C "$(dirname "$path")" "$app.app"
+              fi
+            done
+          ls -l release-assets
+
+      - name: 上传到中文版 release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ZH_TAG: ${{ needs.prepare.outputs.zh_tag }}
+        run: gh release upload "$ZH_TAG" release-assets/* --clobber
+
+  finish:
+    name: 校验和
+    needs: [prepare, build]
+    if: always() && needs.prepare.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下载已上传的安装包并生成 SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ZH_TAG: ${{ needs.prepare.outputs.zh_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh release download "$ZH_TAG" --dir release-assets --clobber || true
+          rm -f release-assets/SHA256SUMS.txt
+          if [ -z "$(ls -A release-assets)" ]; then
+            echo "::warning::release 里没有任何安装包，跳过校验和"
+            exit 0
+          fi
+          (cd release-assets && sha256sum -- * | tee ../SHA256SUMS.txt)
+          gh release upload "$ZH_TAG" SHA256SUMS.txt --clobber
+          echo "完成：https://github.com/$GH_REPO/releases/tag/$ZH_TAG"

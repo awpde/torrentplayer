@@ -1,0 +1,42 @@
+name: 同步上游 (zh-sync)
+
+# 每天把上游 torrentplayer/torrentplayer 的 main 合并进本仓库的 main。
+# 中文版相关文件都在 zh/ 与 .github/workflows/zh-*.yml 中，不触碰上游文件，因此合并不会冲突。
+# 用 GITHUB_TOKEN 推送不会触发其他工作流（避免每次同步都跑一遍上游 CI）。
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zh-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Merge upstream main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/torrentplayer/torrentplayer.git
+          git fetch --no-tags upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "已包含上游最新提交，无需同步。"
+            exit 0
+          fi
+          git merge --no-edit upstream/main
+          git push origin HEAD:main
+          echo "已同步上游 main 到本仓库。"

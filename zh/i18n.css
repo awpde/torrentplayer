@@ -1,0 +1,55 @@
+/*
+ * TorrentPlayer 中文版样式：内置鸿蒙字体（HarmonyOS Sans SC）
+ *
+ * HarmonyOS Sans 字体许可允许免费商用、可随软件嵌入与再分发，但要求：
+ *  1. 在软件中显著声明使用了 HarmonyOS Sans 字体（见「关于 → 第三方软件」及 zh/fonts/LICENSE.txt）
+ *  2. 不得修改字体文件本身（因此这里直接使用官方原始 TTF，未做子集化或格式转换）
+ *  3. 不得单独分发字体；须保留版权声明与许可协议
+ * 许可全文：zh/fonts/LICENSE.txt（随安装包一并分发）
+ */
+
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('/zh/fonts/HarmonyOS_SansSC_Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('/zh/fonts/HarmonyOS_SansSC_Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 界面里 600（半粗）的字重由 Bold 承担，保证粗细层次清晰 */
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('/zh/fonts/HarmonyOS_SansSC_Bold.ttf') format('truetype');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* 界面文字优先使用鸿蒙字体（含拉丁字母与数字），系统字体作为回退 */
+  --font-ui: 'HarmonyOS Sans SC', system-ui, -apple-system, 'Segoe UI', Roboto, 'Microsoft YaHei',
+    'PingFang SC', sans-serif;
+  /* 展示字体保留原来的西文衬线体，中文由鸿蒙字体补齐 */
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'HarmonyOS Sans SC',
+    'Songti SC', serif;
+}
+
+/* 中文正文行高略放宽，观感更舒适 */
+body {
+  letter-spacing: 0.01em;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-ui);
+}
