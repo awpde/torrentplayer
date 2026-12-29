@@ -77,8 +77,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "zh_tag=$zh_tag" >> "$GITHUB_OUTPUT"
 
-          # 已有中文版 release 的资产列表（不存在则为空）
-          assets=$(gh api "repos/$GH_REPO/releases/tags/$zh_tag" --jq '.assets[].name' 2>/dev/null || true)
+          # 已有中文版 release 的 id 与资产列表（release 不存在时 gh 会输出 404 JSON，必须按 id 是否为数字来判断）
+          release_id=$(gh api "repos/$GH_REPO/releases/tags/$zh_tag" --jq '.id' 2>/dev/null || true)
+          case "$release_id" in ''|*[!0-9]*) release_id="";; esac
+          assets=""
+          if [ -n "$release_id" ]; then
+            assets=$(gh api "repos/$GH_REPO/releases/tags/$zh_tag" --jq '.assets[].name' 2>/dev/null || true)
+          fi
+          echo "已有 release id: ${release_id:-（无）}"
 
           need_win=1; need_linux=1
           if [ -n "$assets" ]; then
@@ -110,7 +116,7 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "待构建平台：$matrix"
 
-          if [ -z "$assets" ]; then
+          if [ -z "$release_id" ]; then
             notes="$RUNNER_TEMP/zh-notes.md"
             cat > "$notes" <<EOF
           TorrentPlayer **$version 中文版**（自动构建）
