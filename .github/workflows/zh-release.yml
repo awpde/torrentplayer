@@ -3,8 +3,10 @@ name: 中文版发布 (zh-release)
 # 自动跟踪上游 torrentplayer/torrentplayer 的正式版 release：
 #  1. 每 6 小时（以及手动触发时）检查上游是否发布了新版本
 #  2. 取上游该 tag 的源码 + 本仓库 main 里的 zh/ 中文覆盖层（语言包、鸿蒙字体、构建脚本），
-#     不修改、不合并上游文件，上游改了什么文案都只影响对应词条（未收录的回退为英文）
-#  3. 为 Windows / macOS(arm64, x64) / Linux 构建安装包，发布到本仓库的 release（tag: zh-<上游tag>）
+#     不修改、不合并上游文件；上游改了文案只影响对应词条（未收录的回退为英文）
+#  3. 为 Windows / Linux / macOS(arm64, x64) 构建安装包，发布到本仓库的 release（tag: zh-<上游tag>）
+#  4. 只补建缺失的平台：例如 macOS runner 排队失败被取消，下次运行只重跑 macOS，已上传的不会重打；
+#     所有平台齐全后自动跳过，直到上游再发新版
 # 中文版 release 的 tag 以 zh- 开头，不会触发上游仓库自带的 release 工作流。
 
 on:
@@ -17,7 +19,7 @@ on:
         required: false
         default: ''
       force:
-        description: '已发布过也强制重新构建'
+        description: '已发布过也强制重新构建全部平台'
         type: boolean
         required: false
         default: false
@@ -44,8 +46,9 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       zh_tag: ${{ steps.meta.outputs.zh_tag }}
       build: ${{ steps.meta.outputs.build }}
+      matrix: ${{ steps.meta.outputs.matrix }}
     steps:
-      - name: 解析目标版本并创建中文版 release
+      - name: 解析目标版本、计算待补建平台并创建中文版 release
         id: meta
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -60,7 +63,7 @@ jobs:
           else
             # 只取上游已发布的正式版（跳过草稿与预发布）
             tag=$(gh api "repos/$upstream/releases?per_page=30" \
-              --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name')
+              --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name // empty')
           fi
           if [ -z "$tag" ] || [ "$tag" = "null" ]; then
             echo "::error::找不到上游的正式版 release"
@@ -72,27 +75,49 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "zh_tag=$zh_tag" >> "$GITHUB_OUTPUT"
 
-          # 中文版是否已发布且关键安装包齐全
-          complete=false
+          # 已有中文版 release 的资产列表（不存在则为空）
           assets=$(gh api "repos/$GH_REPO/releases/tags/$zh_tag" --jq '.assets[].name' 2>/dev/null || true)
-          if [ -n "$assets" ]; then
-            complete=true
-            for pattern in '_x64-setup.exe' '_amd64.AppImage' '_x64.dmg' '_aarch64.dmg'; do
-              if ! grep -q -- "$pattern" <<<"$assets"; then
-                complete=false
-              fi
-            done
-          fi
-          echo "中文版 $zh_tag 已存在且资产齐全: $complete"
 
-          if [ "$complete" = true ] && [ "${FORCE:-false}" != "true" ]; then
+          need_win=1; need_linux=1; need_mac=1
+          if [ -n "$assets" ]; then
+            if [ "${FORCE:-false}" = "true" ]; then
+              need_win=1; need_linux=1; need_mac=1
+            else
+              grep -q -- '_x64-setup.exe' <<<"$assets" && need_win=0 || need_win=1
+              grep -q -- '_amd64.AppImage' <<<"$assets" && need_linux=0 || need_linux=1
+              if grep -q -- '_x64.dmg' <<<"$assets" && grep -q -- '_aarch64.dmg' <<<"$assets"; then
+                need_mac=0
+              else
+                need_mac=1
+              fi
+            fi
+          fi
+
+          entries=()
+          if [ "$need_win" = 1 ]; then
+            entries+=('{"name":"windows-x64","os":"windows-2025","target":"x86_64-pc-windows-msvc","arch":"x64"}')
+          fi
+          if [ "$need_mac" = 1 ]; then
+            entries+=('{"name":"macos-arm64","os":"macos-15","target":"aarch64-apple-darwin","arch":"aarch64"}')
+            entries+=('{"name":"macos-x64","os":"macos-15","target":"x86_64-apple-darwin","arch":"x64"}')
+          fi
+          if [ "$need_linux" = 1 ]; then
+            entries+=('{"name":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","arch":"x64"}')
+          fi
+
+          if [ "${#entries[@]}" -eq 0 ]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "已有完整的中文版 $zh_tag，跳过构建（需要重建请手动触发并勾选 force）。"
+            # 占位矩阵，实际不会执行（build=false 时 build 任务被 if 跳过）
+            echo 'matrix=[{"name":"none","os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","arch":"x64"}]' >> "$GITHUB_OUTPUT"
+            echo "中文版 $zh_tag 已存在且各平台齐全，跳过构建（要重建请手动触发并勾选 force）。"
             exit 0
           fi
           echo "build=true" >> "$GITHUB_OUTPUT"
+          matrix="[$(IFS=,; echo "${entries[*]}")]"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "待构建平台：$matrix"
 
-          if ! gh api "repos/$GH_REPO/releases/tags/$zh_tag" >/dev/null 2>&1; then
+          if [ -z "$assets" ]; then
             notes="$RUNNER_TEMP/zh-notes.md"
             cat > "$notes" <<EOF
           TorrentPlayer **$version 中文版**（自动构建）
@@ -116,7 +141,7 @@ jobs:
             gh release create "$zh_tag" --target main --latest \
               --title "TorrentPlayer $version 中文版" --notes-file "$notes"
           else
-            echo "复用已有的中文版 release $zh_tag"
+            echo "复用已有的中文版 release $zh_tag，仅补建缺失平台"
           fi
 
   build:
@@ -130,23 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: windows-x64
-            os: windows-2025
-            target: x86_64-pc-windows-msvc
-            arch: x64
-          - name: macos-arm64
-            os: macos-15
-            target: aarch64-apple-darwin
-            arch: aarch64
-          - name: macos-x64
-            os: macos-15
-            target: x86_64-apple-darwin
-            arch: x64
-          - name: linux-x64
-            os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            arch: x64
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       # 以上游 tag 的源码为构建基础（不包含本仓库的覆盖文件）
       - name: 检出上游源码
