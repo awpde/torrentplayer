@@ -1,7 +1,7 @@
 name: 中文版发布 (zh-release)
 
 # 自动跟踪上游 torrentplayer/torrentplayer 的正式版 release：
-#  1. 每 6 小时（以及手动触发时）检查上游是否发布了新版本
+#  1. 每天北京时间 08:00（UTC 00:00；以及手动触发时）检查上游是否发布了新版本
 #  2. 取上游该 tag 的源码 + 本仓库 main 里的 zh/ 中文覆盖层（语言包、鸿蒙字体、构建脚本），
 #     不修改、不合并上游文件；上游改了文案只影响对应词条（未收录的回退为英文）
 #  3. 为 Windows(x64) / Linux(x64) 构建安装包，发布到本仓库的 release（tag: zh-<上游tag>）
@@ -12,7 +12,8 @@ name: 中文版发布 (zh-release)
 
 on:
   schedule:
-    - cron: '0 */6 * * *'
+    # GitHub 的 cron 用 UTC：00:00 UTC = 北京时间每天 08:00
+    - cron: '0 0 * * *'
   workflow_dispatch:
     inputs:
       tag:

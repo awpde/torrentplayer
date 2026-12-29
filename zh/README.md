@@ -13,9 +13,10 @@
 | 工作流 | 触发 | 作用 |
 | --- | --- | --- |
 | [`zh-sync.yml`](../.github/workflows/zh-sync.yml) | 每天 03:23（定时）+ 手动 | 把上游 `main` 合并进本仓库 `main`（只新增 `zh/` 与 `zh-*.yml`，不会冲突） |
-| [`zh-release.yml`](../.github/workflows/zh-release.yml) | 每 6 小时（定时）+ 手动 | 发现上游新正式版 → 用上游 tag 源码 + 本仓库 `zh/` 构建 **Windows / Linux** 安装包 → 发布到本仓库 release（tag 形如 `zh-v0.3.3`）；不构建 macOS（需要 macOS 版请用上游官方发布） |
+| [`zh-release.yml`](../.github/workflows/zh-release.yml) | 每天北京时间 08:00（UTC 00:00）+ 手动 | 发现上游新正式版 → 用上游 tag 源码 + 本仓库 `zh/` 构建 **Windows / Linux** 安装包 → 发布到本仓库 release（tag 形如 `zh-v0.3.3`）；不构建 macOS（需要 macOS 版请用上游官方发布） |
 
 - 中文版 release 的 tag 以 `zh-` 开头，不会触发上游自带的 `v*.*.*` 发布工作流。
+- GitHub 定时任务用 UTC，`cron: '0 0 * * *'` 即**北京时间每天 08:00**（平台高峰期可能延迟几分钟到十几分钟启动）；公共仓库若连续 60 天没有任何提交活动，GitHub 会自动暂停定时任务，届时在 Actions 页面重新启用即可（或手动 Run workflow）。
 - `zh-release.yml` 只补建缺失的平台：某个平台已有安装包就不重打；Windows 与 Linux 都齐全后自动跳过，直到上游再发新版。需要全量重打时：
   **Actions → 中文版发布 (zh-release) → Run workflow**，勾选 `force`，或填 `tag` 指定上游版本。
 - 只构建 **Windows (x64)** 与 **Linux (x64)** 两个平台，**不构建 macOS**（macOS 用户请用上游官方发布）。
